@@ -45,7 +45,7 @@
                         <div class="action-buttons">
                             <a href="{% url 'passenger_detail' passenger.passengerid %}" class="btn btn-sm btn-secondary">View</a>
                             <a href="{% url 'edit_passenger' passenger.passengerid %}" class="btn btn-sm">Edit</a>
-                            <form method="post" action="{% url 'delete_passenger' passenger.passengerid %}" style="display: inline;" onsubmit="return confirmDelete('{{ passenger.firstname }} {{ passenger.lastname }}');">
+                            <form method="post" action="{% url 'delete_passenger' passenger.passengerid %}" style="display: inline;" onsubmit="return confirmDelete('{{ passenger.firstname|escapejs }} {{ passenger.lastname|escapejs }}');">
                                 {% csrf_token %}
                                 <button type="submit" class="btn btn-sm btn-danger">Delete</button>
                             </form>

@@ -2,12 +2,25 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from functools import wraps
 from django.contrib.auth.models import User
 from django.db import connection
 from .models import (Flight, Passenger, Booking, Airline, Airport, 
                      Aircraft, Country, Ticket, AircraftType, Currency, Alliance, City,
                      Route, CrewMember, MaintenanceType, MaintenanceRecord, Technician)
 from .forms import FlightForm, PassengerForm, BookingForm
+
+
+def staff_only(view):
+    """For changes to records and for pages that show personal data."""
+    @wraps(view)
+    @login_required
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_staff:
+            raise PermissionDenied
+        return view(request, *args, **kwargs)
+    return wrapper
 
 # ============================================================================
 # AUTHENTICATION VIEWS
@@ -94,6 +107,12 @@ def home(request):
         
         cursor.execute("SELECT COUNT(*) FROM COUNTRY")
         total_countries = cursor.fetchone()[0]
+        
+        cursor.execute(
+            "SELECT SUM(data_length + index_length) FROM information_schema.tables "
+            "WHERE table_schema = DATABASE()"
+        )
+        database_bytes = cursor.fetchone()[0] or 0
     
     # Get recent flights
     recent_flights = Flight.objects.select_related(
@@ -105,7 +124,7 @@ def home(request):
         'active_aircraft': active_aircraft,
         'total_airports': total_airports,
         'total_countries': total_countries,
-        'database_size': '4.2 GB',
+        'database_size': f'{float(database_bytes) / 1024 ** 2:.1f} MB',
         'recent_flights': recent_flights,
     }
     return render(request, 'aviation/home.html', context)
@@ -128,6 +147,8 @@ def flight_detail(request, flight_id):
     """View details of a specific flight"""
     flight = get_object_or_404(Flight, flightid=flight_id)
     tickets = Ticket.objects.filter(flightid=flight_id).select_related('passengerid')
+    if not request.user.is_staff:
+        tickets = tickets.none()  # tickets carry passenger names
     
     context = {
         'flight': flight,
@@ -135,7 +156,7 @@ def flight_detail(request, flight_id):
     }
     return render(request, 'aviation/flight_detail.html', context)
 
-@login_required
+@staff_only
 def add_flight(request):
     """Add a new flight"""
     if request.method == 'POST':
@@ -203,7 +224,7 @@ def add_flight(request):
     }
     return render(request, 'aviation/add_flight.html', context)
 
-@login_required
+@staff_only
 def edit_flight(request, flight_id):
     """Edit an existing flight"""
     flight = get_object_or_404(Flight, flightid=flight_id)
@@ -287,7 +308,7 @@ def edit_flight(request, flight_id):
     }
     return render(request, 'aviation/edit_flight.html', context)
 
-@login_required
+@staff_only
 def delete_flight(request, flight_id):
     """Delete a flight"""
     if request.method == 'POST':
@@ -306,13 +327,13 @@ def delete_flight(request, flight_id):
 # PASSENGER VIEWS
 # ============================================================================
 
-@login_required
+@staff_only
 def passengers_list(request):
     """List all passengers"""
     passengers = Passenger.objects.select_related('countrycode').all()
     return render(request, 'aviation/passengers_list.html', {'passengers': passengers})
 
-@login_required
+@staff_only
 def passenger_detail(request, passenger_id):
     """View details of a specific passenger"""
     passenger = get_object_or_404(Passenger, passengerid=passenger_id)
@@ -324,7 +345,7 @@ def passenger_detail(request, passenger_id):
     }
     return render(request, 'aviation/passenger_detail.html', context)
 
-@login_required
+@staff_only
 def add_passenger(request):
     """Add a new passenger"""
     if request.method == 'POST':
@@ -362,13 +383,13 @@ def add_passenger(request):
 # BOOKING VIEWS
 # ============================================================================
 
-@login_required
+@staff_only
 def bookings_list(request):
     """List all bookings"""
     bookings = Booking.objects.select_related('passengerid', 'currencycode').all()
     return render(request, 'aviation/bookings_list.html', {'bookings': bookings})
 
-@login_required
+@staff_only
 def booking_detail(request, booking_id):
     """View details of a specific booking"""
     booking = get_object_or_404(Booking, bookingid=booking_id)
@@ -380,7 +401,7 @@ def booking_detail(request, booking_id):
     }
     return render(request, 'aviation/booking_detail.html', context)
 
-@login_required
+@staff_only
 def add_booking(request):
     """Add a new booking"""
     if request.method == 'POST':
@@ -485,7 +506,7 @@ def airport_detail(request, airport_code):
 # PASSENGER EDIT/DELETE
 # ============================================================================
 
-@login_required
+@staff_only
 def edit_passenger(request, passenger_id):
     """Edit an existing passenger"""
     passenger = get_object_or_404(Passenger, passengerid=passenger_id)
@@ -524,7 +545,7 @@ def edit_passenger(request, passenger_id):
     }
     return render(request, 'aviation/edit_passenger.html', context)
 
-@login_required
+@staff_only
 def delete_passenger(request, passenger_id):
     """Delete a passenger"""
     if request.method == 'POST':
@@ -543,7 +564,7 @@ def delete_passenger(request, passenger_id):
 # BOOKING EDIT/DELETE
 # ============================================================================
 
-@login_required
+@staff_only
 def edit_booking(request, booking_id):
     """Edit an existing booking"""
     booking = get_object_or_404(Booking, bookingid=booking_id)
@@ -594,7 +615,7 @@ def edit_booking(request, booking_id):
     }
     return render(request, 'aviation/edit_booking.html', context)
 
-@login_required
+@staff_only
 def delete_booking(request, booking_id):
     """Delete a booking"""
     if request.method == 'POST':
@@ -613,7 +634,7 @@ def delete_booking(request, booking_id):
 # AIRLINE CRUD
 # ============================================================================
 
-@login_required
+@staff_only
 def add_airline(request):
     """Add a new airline"""
     if request.method == 'POST':
@@ -641,7 +662,7 @@ def add_airline(request):
     }
     return render(request, 'aviation/add_airline.html', context)
 
-@login_required
+@staff_only
 def edit_airline(request, airline_id):
     """Edit an existing airline"""
     airline = get_object_or_404(Airline, airlineid=airline_id)
@@ -676,7 +697,7 @@ def edit_airline(request, airline_id):
     }
     return render(request, 'aviation/edit_airline.html', context)
 
-@login_required
+@staff_only
 def delete_airline(request, airline_id):
     """Delete an airline"""
     if request.method == 'POST':
@@ -695,7 +716,7 @@ def delete_airline(request, airline_id):
 # AIRPORT CRUD
 # ============================================================================
 
-@login_required
+@staff_only
 def add_airport(request):
     """Add a new airport"""
     if request.method == 'POST':
@@ -719,7 +740,7 @@ def add_airport(request):
     context = {'cities': cities}
     return render(request, 'aviation/add_airport.html', context)
 
-@login_required
+@staff_only
 def edit_airport(request, airport_code):
     """Edit an existing airport"""
     airport = get_object_or_404(Airport, airportcode=airport_code)
@@ -752,7 +773,7 @@ def edit_airport(request, airport_code):
     }
     return render(request, 'aviation/edit_airport.html', context)
 
-@login_required
+@staff_only
 def delete_airport(request, airport_code):
     """Delete an airport"""
     if request.method == 'POST':
@@ -780,7 +801,7 @@ def aircraft_list(request):
     aircraft = Aircraft.objects.select_related('airlineid', 'aircrafttypecode').all()
     return render(request, 'aviation/aircraft_list.html', {'aircraft': aircraft})
 
-@login_required
+@staff_only
 def add_aircraft(request):
     """Add new aircraft"""
     if request.method == 'POST':
@@ -804,7 +825,7 @@ def add_aircraft(request):
     context = {'airlines': airlines, 'aircraft_types': aircraft_types}
     return render(request, 'aviation/add_aircraft.html', context)
 
-@login_required
+@staff_only
 def edit_aircraft(request, aircraft_id):
     """Edit aircraft"""
     aircraft = get_object_or_404(Aircraft, aircraftid=aircraft_id)
@@ -828,7 +849,7 @@ def edit_aircraft(request, aircraft_id):
     context = {'aircraft': aircraft, 'airlines': airlines, 'aircraft_types': aircraft_types}
     return render(request, 'aviation/edit_aircraft.html', context)
 
-@login_required
+@staff_only
 def delete_aircraft(request, aircraft_id):
     """Delete aircraft"""
     if request.method == 'POST':
@@ -860,7 +881,7 @@ def routes_list(request):
         routes = [dict(zip(columns, row)) for row in cursor.fetchall()]
     return render(request, 'aviation/routes_list.html', {'routes': routes})
 
-@login_required
+@staff_only
 def add_route(request):
     if request.method == 'POST':
         with connection.cursor() as cursor:
@@ -881,7 +902,7 @@ def add_route(request):
     airports = Airport.objects.all()
     return render(request, 'aviation/add_route.html', {'airports': airports})
 
-@login_required
+@staff_only
 def edit_route(request, route_id):
     route = get_object_or_404(Route, routeid=route_id)
     if request.method == 'POST':
@@ -902,7 +923,7 @@ def edit_route(request, route_id):
     airports = Airport.objects.all()
     return render(request, 'aviation/edit_route.html', {'route': route, 'airports': airports})
 
-@login_required
+@staff_only
 def delete_route(request, route_id):
     if request.method == 'POST':
         try:
@@ -917,7 +938,7 @@ def delete_route(request, route_id):
     return redirect('routes_list')
 
 # Crew
-@login_required
+@staff_only
 def crew_list(request):
     """List all crew members"""
     # Using raw SQL since CrewMember model doesn't exist in models.py yet
@@ -933,7 +954,7 @@ def crew_list(request):
         crew = [dict(zip(columns, row)) for row in cursor.fetchall()]
     return render(request, 'aviation/crew_list.html', {'crew': crew})
 
-@login_required
+@staff_only
 def add_crew(request):
     if request.method == 'POST':
         with connection.cursor() as cursor:
@@ -957,7 +978,7 @@ def add_crew(request):
     airports = Airport.objects.all()
     return render(request, 'aviation/add_crew.html', {'airlines': airlines, 'airports': airports})
 
-@login_required
+@staff_only
 def edit_crew(request, crew_id):
     crew = get_object_or_404(CrewMember, crewid=crew_id)
     if request.method == 'POST':
@@ -981,7 +1002,7 @@ def edit_crew(request, crew_id):
     airports = Airport.objects.all()
     return render(request, 'aviation/edit_crew.html', {'crew': crew, 'airlines': airlines, 'airports': airports})
 
-@login_required
+@staff_only
 def delete_crew(request, crew_id):
     if request.method == 'POST':
         try:
@@ -1015,7 +1036,7 @@ def maintenance_list(request):
         maintenance = [dict(zip(columns, row)) for row in cursor.fetchall()]
     return render(request, 'aviation/maintenance_list.html', {'maintenance': maintenance})
 
-@login_required
+@staff_only
 def add_maintenance(request):
     if request.method == 'POST':
         with connection.cursor() as cursor:
@@ -1042,7 +1063,7 @@ def add_maintenance(request):
         'technicians': technicians, 'aircraft': aircraft, 'maintenance_types': maintenance_types
     })
 
-@login_required
+@staff_only
 def edit_maintenance(request, maintenance_id):
     maintenance = get_object_or_404(MaintenanceRecord, maintenanceid=maintenance_id)
     if request.method == 'POST':
@@ -1071,7 +1092,7 @@ def edit_maintenance(request, maintenance_id):
         'aircraft': aircraft, 'maintenance_types': maintenance_types
     })
 
-@login_required
+@staff_only
 def delete_maintenance(request, maintenance_id):
     if request.method == 'POST':
         try:
@@ -1092,7 +1113,7 @@ def countries_list(request):
     countries = Country.objects.all()
     return render(request, 'aviation/countries_list.html', {'countries': countries})
 
-@login_required
+@staff_only
 def add_country(request):
     if request.method == 'POST':
         with connection.cursor() as cursor:
@@ -1107,7 +1128,7 @@ def add_country(request):
         return redirect('countries_list')
     return render(request, 'aviation/add_country.html')
 
-@login_required
+@staff_only
 def edit_country(request, country_code):
     country = get_object_or_404(Country, countrycode=country_code)
     if request.method == 'POST':
@@ -1122,7 +1143,7 @@ def edit_country(request, country_code):
         return redirect('countries_list')
     return render(request, 'aviation/edit_country.html', {'country': country})
 
-@login_required
+@staff_only
 def delete_country(request, country_code):
     if request.method == 'POST':
         try:
@@ -1189,7 +1210,7 @@ def search_flights(request):
         ) | Passenger.objects.filter(
             lastname__icontains=query
         )
-        passengers = passengers[:5]
+        passengers = passengers[:5] if request.user.is_staff else []
         
         for passenger in passengers:
             results.append({
